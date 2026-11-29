@@ -70,6 +70,7 @@ MAX_SNIPPET_LINES = 15
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN")
 PERSON_URN   = os.getenv("URN_PERSON")
 TIMEOUT = 20
+ENABLE_DIAGRAM = False   # se activa cuando el diagrama se genere desde el código real
 stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
 def save_media_kit(index, post_data, linked_post, x_thread, visuals):
     date_str = datetime.now().strftime("%Y-%m-%d")
@@ -87,11 +88,12 @@ def save_media_kit(index, post_data, linked_post, x_thread, visuals):
 
     # 2. GENERACIÓN AUTOMÁTICA DE IMÁGENES
     # Generamos la imagen del código (Authority Shot)
-    clean_snippet = trim_snippet_for_rayso(post_data['snippet'], max_lines=35)
-    generate_code_image(clean_snippet, folder_name)
+    clean_snippet = trim_snippet_for_rayso(post_data["snippet"], max_lines=45)
+    generate_code_image(clean_snippet, folder_name, title=os.path.basename(post_data["file"]))
     
     # Generamos el diagrama (System Design Insight)
-    generate_architecture_diagram(post_data['topic'], folder_name)
+    if ENABLE_DIAGRAM:
+        (post_data["topic"], folder_name)
         
     return folder_name
 
@@ -512,8 +514,6 @@ def parse_args():
     p.add_argument("--kits", type=int, default=4, help="Cantidad de kits a generar")
     p.add_argument("--note", default=None,
                help="1-2 frases tuyas sobre este proyecto: el problema más difícil, qué decidiste")
-    p.add_argument("--publish", action="store_true",
-                   help="Publica en las redes. Sin esto solo genera los kits en content_factory/")
     return p.parse_args()
 
 if __name__ == "__main__":
