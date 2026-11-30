@@ -182,10 +182,10 @@ def score_file_complexity(path: str, content: str) -> dict:
         'spec': -50, 'test': -50,  # nunca queremos tests
         'mock': -50, 'seed': -30,
     }
-    for key, weight in file_weights.items():
-        if key in filename:
-            score += weight
-            break
+    tokens = _name_tokens(os.path.basename(path))
+    matches = [w for k, w in file_weights.items() if k in tokens or k + 's' in tokens]
+    if matches:
+        score += min(matches) if min(matches) < 0 else max(matches)
 
     # 5. Longitud óptima (ni muy corto ni muy largo)
     total_lines = len(lines)

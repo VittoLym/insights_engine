@@ -95,11 +95,18 @@ def is_valid_output(text: str) -> bool:
         return False
     head = t[:120].lower()
     return not head.startswith(("error", "{'error'", '{"error"', "api error"))
+NOTE_INTENT_RE = re.compile(
+    r"evalu|pienso|pensando|planeo|planifico|considero|considerando|voy a|weigh|consider|plan to",
+    re.I)
+
 
 def post_ok(text, note):
+    """Valida el post; rechaza intenciones que tu nota no menciona."""
     if not is_valid_output(text):
         return False
-    return bool(note) or not INTENT_RE.search(text)
+    if INTENT_RE.search(text) and not (note and NOTE_INTENT_RE.search(note)):
+        return False
+    return True
 
 def refine_post(topic, snippet, file_path, project, author_note=None, language="English"):
     ext = os.path.splitext(file_path)[1].lstrip(".").lower()

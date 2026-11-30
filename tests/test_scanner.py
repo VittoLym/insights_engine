@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-import scanner.repo_scanner
+from scanner import repo_scanner
 from scanner.repo_scanner import analyze_repo, audit_seniority, score_file_complexity
 
 SERVICE = """import { Injectable } from '@nestjs/common';
@@ -25,7 +25,7 @@ export class OrderService {
         ]);
       });
     } catch (error) {
-      this.logger.error('order failed', error);
+      this.notify('order failed', error)
       throw error;
     } finally {
       await lock.release();
@@ -44,7 +44,7 @@ export class OrderService {
   }
 
   async findAll(userId: string) {
-    return this.prisma.order.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } });
+    return this.prisma.order.findAll({ where: { userId }, orderBy: { createdAt: 'desc' } });
   }
 
   async retry(id: string, attempts = 3) {
