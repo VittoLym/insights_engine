@@ -1,24 +1,25 @@
+import argparse
+import json
 import os
+import re
 import time
 from datetime import datetime
-from gemini_adp import refine_post,generate_visual_prompts,generate_x_thread,extract_snippet_with_ai
-import re
-import json
-from textwrap import dedent
-import requests
-import base64
-from urllib.parse import quote
-from playwright.sync_api import sync_playwright
-from publishers.bluesky_publisher import publish_thread_bluesky
-from publishers.x_publisher import publish_thread_x
-from publishers.dev_publisher import publish_devto
-from publishers.linkedin_publisher import publish_linkedin, get_first_png
-from scanner.repo_scanner import analyze_repo, audit_seniority
-from render import generate_code_image, trim_snippet_for_rayso, generate_architecture_diagram
-from llm import generate
+
+from gemini_adp import (
+    extract_snippet_with_ai,
+    generate_visual_prompts,
+    generate_x_thread,
+    refine_post,
+)
 from kits import save_kit_json
+from publishers.linkedin_publisher import get_first_png
+from render import (
+    generate_code_image,
+    trim_snippet_for_rayso,
+)
 from scanner.audit import audit_post
-import argparse
+from scanner.repo_scanner import analyze_repo, audit_seniority
+
 CONCEPT_MAP = {
     "CONCURRENCY": {
         "signals": ["transaction", "lock", "stock", "decrement", "atomic"],
@@ -133,7 +134,7 @@ def extract_snippet(file_path):
                 
         return "".join(snippet_lines)
 
-    except Exception as e:
+    except Exception:
         return None
 
 def extract_best_snippet(content: str, keywords: list) -> str | None:
@@ -198,9 +199,7 @@ def extract_best_snippet(content: str, keywords: list) -> str | None:
         """Extrae el bloque completo desde el inicio del método."""
         block = []
         brace_count = 0
-        indent_count = 0
         found_opening = False
-        is_indent_based = False  # para Python
 
         for j in range(start_idx, min(start_idx + 80, len(lines))):
             line = lines[j]
@@ -295,7 +294,6 @@ def extract_best_snippet(content: str, keywords: list) -> str | None:
         """Limpia el snippet antes de publicar."""
         cleaned = []
         for line in block:
-            stripped = line.strip()
             # Eliminar console.logs y prints de debug
             if re.search(r'console\.(log|error|warn|debug)\(', line):
                 continue
@@ -449,7 +447,6 @@ def generate_pro_drafts(top_files: list) -> list:
         path    = file_data["path"]
         content = file_data["content"]
         score   = file_data["score"]
-        signals = file_data.get("concepts", [])
 
         # Detectamos qué categorías del CONCEPT_MAP aplican
         for category, config in CONCEPT_MAP.items():
@@ -586,6 +583,6 @@ if __name__ == "__main__":
             #    published=True
             #)
             time.sleep(5) # Cooldown
-        print(f"\n[#] PIPELINE COMPLETE. Content factory is ready.")
+        print("\n[#] PIPELINE COMPLETE. Content factory is ready.")
         
     

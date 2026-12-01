@@ -1,12 +1,13 @@
 import base64
-import os
 import time
-import base64
+
 import requests
 from playwright.sync_api import sync_playwright
+
+
 def generate_architecture_diagram(topic, folder_path):
     """Genera un diagrama Mermaid basado en el tópico del post."""
-    print(f"        [📊] Generando diagrama de arquitectura...")
+    print("        [📊] Generando diagrama de arquitectura...")
     
     # Definimos plantillas lógicas según el tópico
     templates = {
@@ -18,9 +19,7 @@ def generate_architecture_diagram(topic, folder_path):
     # Seleccionamos la plantilla o una genérica
     key = next((k for k in templates if k in topic.upper()), None)
     mermaid_code = templates.get(key, "graph LR\n  A[Client] --> B[Service]\n  B --> C[Database]")
-    
-    # Codificamos para Mermaid.ink
-    mermaid_bytes = mermaid_code.encode('utf-8')
+
     base64_mermaid = base64.urlsafe_b64encode(mermaid_code.encode("utf-8")).decode("utf-8")
     img_url = f"https://mermaid.ink/img/{base64_mermaid}?type=png&bgColor=1a1b26"
 
@@ -74,7 +73,7 @@ def generate_code_image(snippet, folder_path, title="Senior Dev Insight"):
             browser.close()
             return success
     except Exception as e:
-        print(f"        [❌] Error en Playwright: {str(e)}")
+        print(f"        [❌] Error en Playwright: {e!s}")
         return False
 
 def trim_snippet_for_rayso(snippet: str, max_lines: int = 45) -> str:

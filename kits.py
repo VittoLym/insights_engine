@@ -1,7 +1,7 @@
 import glob
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 KITS_DIR = "content_factory"
 
@@ -17,7 +17,7 @@ def save_kit_json(folder, *, repo, project, post_data, linkedin_post, x_thread, 
     data = {
         "version": 1,
         "status": "pending",   # pending | approved | discarded | published
-        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "repo": repo,
         "project": project,
         "file": post_data["file"],

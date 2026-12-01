@@ -1,7 +1,9 @@
 import os
+from datetime import UTC, datetime
+
 import requests
-from datetime import datetime, timezone
 from dotenv import load_dotenv
+
 load_dotenv()
 
 BLUESKY_HANDLE = os.getenv("BS_HANDLE")  # o tu dominio custom
@@ -25,7 +27,7 @@ def publish_post(session, text, reply_to=None):
     record = {
         "$type": "app.bsky.feed.post",
         "text": text[:300],  # Bluesky permite 300 chars
-        "createdAt": datetime.now(timezone.utc).isoformat()
+        "createdAt": datetime.now(UTC).isoformat()
     }
 
     # Si es una respuesta dentro del thread

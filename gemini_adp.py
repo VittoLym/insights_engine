@@ -1,12 +1,12 @@
-import re
-import os
-from google import genai
-from dotenv import load_dotenv
-import time
-from groq import Groq
-from llm import generate
 import json
+import os
+import re
+
+from dotenv import load_dotenv
+
+from llm import generate
 from scanner.audit import INTENT_RE
+
 load_dotenv()
 API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL")
@@ -97,7 +97,7 @@ def is_valid_output(text: str) -> bool:
     return not head.startswith(("error", "{'error'", '{"error"', "api error"))
 NOTE_INTENT_RE = re.compile(
     r"evalu|pienso|pensando|planeo|planifico|considero|considerando|voy a|weigh|consider|plan to",
-    re.I)
+    re.IGNORECASE)
 
 
 def post_ok(text, note):

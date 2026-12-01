@@ -1,9 +1,10 @@
 import os
 import re
-import subprocess
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
+
 CODE_EXTENSIONS = {
     '.ts', '.tsx', '.js', '.jsx',   # JS ecosystem
     '.py',                           # Python
@@ -65,7 +66,7 @@ COMPLEXITY_PATTERNS = [
     r'\bcache\b', r'\bindex\b', r'\bbatch\b',
     r'\bbulk\b', r'\bpaginat\w+\b', r'\bstream\b',
     # Observabilidad
-    r'\blog\w*\b', r'\btrace\b', r'\bmetric\b',
+    r'\blogg?(er|ing)?\b', r'\btrace\b', r'\bmetric\b',
     r'\bmonitor\b', r'\balert\b',
 ]
 
@@ -92,7 +93,7 @@ JUNIOR_SIGNALS = [
     r'\bTODO\b', r'\bFIXME\b',  # deuda técnica explícita
     r'except:\s*\n\s*pass',       # silenciar errores Python
     r'catch\s*\(\w+\)\s*\{\s*\}', # silenciar errores JS/TS
-    r'any\b',                     # TypeScript any
+    r':\s*any\b', r'\bas\s+any\b', r'<any>', r'\bany\[\]',                     # TypeScript any
     r'@ts-ignore',                # ignorar errores TS
 ]
 
@@ -124,7 +125,7 @@ def clone_repo(github_url: str) -> str:
 
 def cleanup_repo(tmp_path: str):
     shutil.rmtree(tmp_path, ignore_errors=True)
-    print(f"    [🧹] Directorio temporal eliminado")
+    print("    [🧹] Directorio temporal eliminado")
 
 def get_repo(source: str) -> tuple[str, bool]:
     """
@@ -171,7 +172,6 @@ def score_file_complexity(path: str, content: str) -> dict:
             score -= 12
 
     # 4. Bonus por tipo de archivo (services > controllers > utils)
-    filename = os.path.basename(path).lower()
     file_weights = {
         'service': 20, 'repository': 20, 'handler': 15,
         'middleware': 15, 'guard': 15, 'interceptor': 12,
@@ -220,7 +220,7 @@ def analyze_repo(source: str, top_n: int = 8) -> dict:
     repo_path, is_temp = get_repo(source)
     
     try:
-        print(f"    [🔍] Escaneando archivos...")
+        print("    [🔍] Escaneando archivos...")
         candidates = []
 
         for root, dirs, files in os.walk(repo_path):

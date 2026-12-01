@@ -1,11 +1,12 @@
 import os
-import json
+
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()   # antes funcionaba solo porque gemini_adp lo llamaba primero
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN")
 PERSON_URN   = os.getenv("URN_PERSON")
+TIMEOUT = 20  # segundos
 def register_upload():
     url = "https://api.linkedin.com/v2/assets?action=registerUpload"
 

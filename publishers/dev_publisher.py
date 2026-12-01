@@ -1,6 +1,6 @@
-import requests
 import os
-import re
+
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()

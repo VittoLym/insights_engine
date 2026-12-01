@@ -1,7 +1,8 @@
-import requests
+import os
 import re
 import time
-import os
+
+import requests
 from dotenv import load_dotenv
 from requests_oauthlib import OAuth1
 

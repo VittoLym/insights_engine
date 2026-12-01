@@ -1,7 +1,7 @@
 """Publica SOLO los kits aprobados. Sin --confirm es un ensayo (no envía nada)."""
 import argparse
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from kits import list_kits, save_kit
 
@@ -34,7 +34,7 @@ def run(platforms, confirm=False, limit=1, gap=60):
             if ok is False:
                 print(f"[❌] {p}: el publisher devolvió False")
                 continue
-            kit["published"][p] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            kit["published"][p] = datetime.now(UTC).isoformat(timespec="seconds")
             kit["status"] = "published"
             save_kit(kit)          # se guarda al instante: una re-ejecución no repite
             print(f"[✅] {p}: {label}")

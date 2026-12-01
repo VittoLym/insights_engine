@@ -2,7 +2,7 @@ import re
 
 INTENT_RE = re.compile(
     r"\bI(?:'m| am)?\s+(?:currently\s+|now\s+)?"
-    r"(?:weighing|considering|planning|thinking about|evaluating|exploring|moving to)\b", re.I)
+    r"(?:weighing|considering|planning|thinking about|evaluating|exploring|moving to)\b", re.IGNORECASE)
 TOOLS = ["redis", "memcached", "kafka", "rabbitmq", "sqs", "pub/sub", "dead-letter",
          "dead letter", "outbox", "lru", "kubernetes", "nginx", "elasticsearch"]
 

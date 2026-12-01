@@ -18,3 +18,5 @@ x_thread.md
 content_factory
 __pycache__.venv/
 *.pyc
+.ruff_cache/
+.pytest_cache/
