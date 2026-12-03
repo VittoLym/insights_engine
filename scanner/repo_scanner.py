@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from .languages import is_test_path
 
 CODE_EXTENSIONS = {
     '.ts', '.tsx', '.js', '.jsx',   # JS ecosystem
@@ -239,6 +240,8 @@ def analyze_repo(source: str, top_n: int = 8) -> dict:
                 if os.path.islink(full_path):
                     continue
                 rel_path = os.path.relpath(full_path, repo_path)
+                if is_test_path(rel_path):
+                    continue
 
                 try:
                     with open(full_path, 'r', encoding='utf-8', errors='ignore') as f:

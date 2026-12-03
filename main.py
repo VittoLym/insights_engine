@@ -4,7 +4,7 @@ import os
 import re
 import time
 from datetime import datetime
-
+from scanner.languages import fence_for
 from gemini_adp import (
     extract_snippet_with_ai,
     generate_visual_prompts,
@@ -90,7 +90,8 @@ def save_media_kit(index, post_data, linked_post, x_thread, visuals):
     # 2. GENERACIÓN AUTOMÁTICA DE IMÁGENES
     # Generamos la imagen del código (Authority Shot)
     clean_snippet = trim_snippet_for_rayso(post_data["snippet"], max_lines=45)
-    generate_code_image(clean_snippet, folder_name, title=os.path.basename(post_data["file"]))
+    language=fence_for(post_data["file"])
+    generate_code_image(clean_snippet, folder_name, title=os.path.basename(post_data["file"]), language)
     
     # Generamos el diagrama (System Design Insight)
     if ENABLE_DIAGRAM:
@@ -436,10 +437,6 @@ def is_valid_output(text):
     return not any(phrase in text for phrase in banned_phrases)
 
 def generate_pro_drafts(top_files: list) -> list:
-    """
-    Genera drafts a partir de los top archivos detectados por el scanner.
-    Usa IA para extraer el snippet más valioso de cada archivo.
-    """
     drafts = []
     seen_topics = set()  # Para evitar duplicados de mismo tema
 

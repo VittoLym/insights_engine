@@ -35,7 +35,7 @@ def generate_architecture_diagram(topic, folder_path):
         print(f"        [⚠️] Diagrama falló: {e}")
     return False
 
-def generate_code_image(snippet, folder_path, title="Senior Dev Insight"):
+def generate_code_image(snippet, folder_path, title="Senior Dev Insight",language="typescript"):
     """
     Usa Playwright para entrar a Ray.so, renderizar el código y guardar el PNG.
     """
@@ -45,7 +45,7 @@ def generate_code_image(snippet, folder_path, title="Senior Dev Insight"):
     code_bytes = clean_snippet.encode('utf-8')
     code_base64 = base64.b64encode(code_bytes).decode('utf-8')
     code_final = code_base64.replace('+', '-').replace('/', '_').replace('=', '')
-    ray_url = f"https://ray.so/#code={code_final}&theme=dark&background=true&language=typescript&title={title}"
+    ray_url = f"https://ray.so/#code={code_final}&theme=dark&background=true&language={language}&title={title}"
 
     try:
         with sync_playwright() as p:
