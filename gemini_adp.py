@@ -11,7 +11,7 @@ load_dotenv()
 API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL")
 GROQ_MODEL = os.getenv("GROQ_MODEL")
-_FENCE_LANG = {"ts": "typescript", "tsx": "tsx", "js": "javascript", "py": "python", "go": "go"}
+_FENCE_LANG = fence_for(file_path)
 
 LINKEDIN_SYSTEM = """You write LinkedIn posts for a backend developer with about 4 years of experience
     who builds real projects and shares what he learns while building them.

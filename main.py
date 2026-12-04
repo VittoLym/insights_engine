@@ -19,38 +19,39 @@ from render import (
 )
 from scanner.audit import audit_post
 from scanner.repo_scanner import analyze_repo, audit_seniority
-
+from scanner.languages import extra_signals, fence_for
+from scanner.snippets import extract_best_snippet, has_signal
 CONCEPT_MAP = {
     "CONCURRENCY": {
-        "signals": ["transaction", "lock", "stock", "decrement", "atomic"],
+        "signals": ["transaction", "lock", "decrement", "atomic"],
         "extract_keywords": ["$transaction", "tx.", "decrement", "updateMany", "isolationLevel"],
         "series": "Serie 1: Real-World Concurrency",
         "seniority_weight": 8,
         "description": "Handling race conditions and data integrity in high-traffic systems."
     },
     "RESILIENCE": {
-        "signals": ["retry", "circuitbreaker", "timeout", "idempotency", "const"],
+        "signals": ["retry", "circuitbreaker", "timeout", "idempotency", "backoff"],
         "extract_keywords": ["idempotency", "IdempotencyKey", "catch", "throw new", "RetryStrategy"],
         "series": "Serie 2: Resilient Architecture",
         "seniority_weight": 10,
         "description": "How to build systems that survive partial failures."
     },
     "EVENT_DRIVEN": {
-        "signals": ["rabbitmq", "pubsub", "event", "emit", "listener"],
+        "signals": ["rabbitmq", "pubsub", "emit", "listener", "kafka", "amqp", "eventpattern"],
         "extract_keywords": ["@EventPattern", "Transport.RMQ", "client.emit", "Payload", "Ctx"],
         "series": "Serie 3: Event-Driven Patterns",
         "seniority_weight": 9,
         "description": "Decoupling services using asynchronous message brokers."
     },
     "SECURITY_PITFALLS": {
-        "signals": ["jwt", "refresh", "auth", "guard", "session", "bcrypt"],
+        "signals": ["jwt", "refresh", "authenticat", "authoriz", "guard", "session", "bcrypt"],
         "extract_keywords": ["@UseGuards", "JwtService", "validatePayload", "PassportStrategy", "canActivate"],
         "series": "Serie 4: Security Deep-Dives",
         "seniority_weight": 7,
         "description": "Securing APIs beyond the basic authentication tutorials."
     },
     "PERFORMANCE": {
-        "signals": ["cache", "redis", "index", "optimization", "warmup"],
+        "signals": ["cache", "redis", "warmup", "optimization"],
         "extract_keywords": ["RedisService", "cacheManager", "setex", "ttl", "cluster"],
         "series": "Serie 5: High-Performance Backend",
         "seniority_weight": 8,
@@ -137,174 +138,6 @@ def extract_snippet(file_path):
 
     except Exception:
         return None
-
-def extract_best_snippet(content: str, keywords: list) -> str | None:
-    """
-    Extrae el método/función con más señales de seniority del archivo.
-    Agnóstico al lenguaje: detecta funciones por patrones universales.
-    """
-    lines = content.split('\n')
-    
-    # Patrones que indican el INICIO de una función/método en cualquier lenguaje
-    FUNCTION_START_PATTERNS = [
-        r'^\s*(async\s+)?function\s+\w+',          # JS/TS function
-        r'^\s*(public|private|protected|async).*\w+\s*\(',  # TS class method
-        r'^\s*async\s+\w+\s*\(',                    # async method
-        r'^\s*def\s+\w+\s*\(',                      # Python
-        r'^\s*func\s+\w+\s*\(',                     # Go
-        r'^\s*(pub\s+)?fn\s+\w+\s*\(',              # Rust
-    ]
-    
-    # Señales que suben el score del método
-    SENIOR_BONUS = {
-        'transaction':      40,
-        'atomic':           40,
-        'idempoten':        45,
-        'retry':            30,
-        'circuit':          35,
-        'rollback':         35,
-        'promise.all':      30,
-        'gather':           30,
-        'lock':             25,
-        'try':              10,
-        'catch':            10,
-        'throw':            10,
-        'await':            8,
-        'async':            5,
-        'rabbitmq':         20,
-        'publish':          15,
-        'subscribe':        15,
-        'cache':            15,
-        'jwt':              15,
-        'verify':           12,
-        'decrypt':          20,
-        'encrypt':          20,
-        'hash':             15,
-        'timeout':          20,
-        'event':            10,
-    }
-
-    # Señales que BAJAN el score
-    JUNIOR_PENALTY = {
-        'console.log':      -15,
-        'console.error':    -10,
-        'print(':           -15,
-        'TODO':             -10,
-        'FIXME':            -10,
-        'any':              -8,
-        '@ts-ignore':       -20,
-        'except:\n':        -25,
-    }
-
-    def extract_method_block(start_idx: int) -> list[str]:
-        """Extrae el bloque completo desde el inicio del método."""
-        block = []
-        brace_count = 0
-        found_opening = False
-
-        for j in range(start_idx, min(start_idx + 80, len(lines))):
-            line = lines[j]
-            block.append(line)
-
-            # Detectar si es indentación (Python) o llaves (JS/TS/Go)
-            if '{' in line:
-                brace_count += line.count('{')
-                brace_count -= line.count('}')
-                found_opening = True
-            
-            # Corte por llaves (JS/TS/Go/Rust)
-            if found_opening and brace_count <= 0 and len(block) > 2:
-                break
-
-            # Corte por longitud máxima
-            if len(block) >= 35:
-                break
-
-        return block
-
-    def score_block(block: list[str]) -> int:
-        """Puntúa un bloque por señales de seniority."""
-        score = 0
-        full_text = '\n'.join(block).lower()
-
-        for signal, bonus in SENIOR_BONUS.items():
-            if signal.lower() in full_text:
-                score += bonus
-
-        for signal, penalty in JUNIOR_PENALTY.items():
-            if signal.lower() in full_text:
-                score += penalty  # ya son negativos
-
-        # Bonus si además tiene keywords del CONCEPT_MAP
-        for kw in keywords:
-            if kw.lower() in full_text:
-                score += 15
-
-        # Longitud ideal
-        if 10 <= len(block) <= 30:
-            score += 20
-        elif len(block) < 5:
-            score -= 30
-
-        return score
-
-    # ── Pipeline principal ──────────────────────────────────────
-
-    candidates = []
-
-    for i, line in enumerate(lines):
-        # Ignorar imports, comentarios, decoradores
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if stripped.startswith(('//', '#', '*', '/*', '@', 'import', 'from', 'export type', 'interface', 'type ')):
-            continue
-
-        # Detectar si la línea es inicio de función
-        is_function_start = any(
-            re.match(pattern, line)
-            for pattern in FUNCTION_START_PATTERNS
-        )
-
-        if not is_function_start:
-            continue
-
-        block = extract_method_block(i)
-        if len(block) < 4:
-            continue
-
-        score = score_block(block)
-
-        # Solo consideramos bloques con score positivo
-        if score > 0:
-            candidates.append({
-                "score": score,
-                "start_line": i,
-                "block": block,
-            })
-
-    if not candidates:
-        return None
-
-    # Tomamos el bloque con mayor score
-    best = max(candidates, key=lambda x: x["score"])
-    
-    print(f"        [✓] Mejor snippet: línea {best['start_line']+1}, score={best['score']}, {len(best['block'])} líneas")
-    
-    def clean_snippet(block: list[str]) -> list[str]:
-        """Limpia el snippet antes de publicar."""
-        cleaned = []
-        for line in block:
-            # Eliminar console.logs y prints de debug
-            if re.search(r'console\.(log|error|warn|debug)\(', line):
-                continue
-            # Eliminar comentarios que mencionan pruebas o debug
-            if re.search(r'//.*?(TODO|FIXME|PRUEBA|debug|temporal|simplificado)', line, re.IGNORECASE):
-                continue
-            cleaned.append(line)
-        return cleaned
-    best_block = clean_snippet(best["block"])
-    return '\n'.join(best_block).strip()
 
 def format_for_ray(snippet):
     snippet = snippet.strip()
@@ -444,53 +277,20 @@ def generate_pro_drafts(top_files: list) -> list:
         path    = file_data["path"]
         content = file_data["content"]
         score   = file_data["score"]
-
         # Detectamos qué categorías del CONCEPT_MAP aplican
         for category, config in CONCEPT_MAP.items():
-            found_signals = [
-                s for s in config["signals"]
-                if s.lower() in content.lower()
-            ]
+            signals = config["signals"] + extra_signals(path, category)
+            found_signals = [s for s in signals if has_signal(content, s)]
             if not found_signals:
                 continue
 
-            # Evitamos publicar el mismo tema dos veces
             dedup_key = f"{category}_{os.path.basename(path)}"
             if dedup_key in seen_topics:
                 continue
             seen_topics.add(dedup_key)
 
-            # Primero intentamos extraer snippet localmente (rápido)
-            relevant_snippet = extract_best_snippet(content, config["extract_keywords"])
-
-            # Si el archivo tiene score alto y no encontramos buen snippet → usamos IA
-            if not relevant_snippet or (score > 60 and len(relevant_snippet.split('\n')) < 5):
-                print(f"        [🤖] IA extrayendo snippet de {path}...")
-                relevant_snippet = extract_snippet_with_ai(content, category, config["description"])
-
-            if not relevant_snippet:
-                continue
-
-            base_score = (
-                score +                          # score del scanner
-                config["seniority_weight"] +     # peso del concepto
-                len(found_signals) * 3           # bonus por señales encontradas
-            )
-
-            drafts.append({
-                "score":   base_score,
-                "topic":   config["series"],
-                "signals": found_signals,
-                "file":    path,
-                "snippet": relevant_snippet,
-                "body":    (
-                    f"Signals found: {', '.join(found_signals)}. "
-                    f"Seniority weight: {config['seniority_weight']}. "
-                    f"{config['description']}"
-                ),
-                "insight": f"Implementation of {category} patterns in production-ready code."
-            })
-
+            keywords = config["extract_keywords"] + extra_signals(path, category)
+            relevant_snippet = extract_best_snippet(content, keywords, path)
     ordered = sorted(drafts, key=lambda x: x["score"], reverse=True)
     result, used_series, used_files = [], set(), set()
     for d in ordered:
