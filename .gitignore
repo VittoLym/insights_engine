@@ -20,3 +20,4 @@ __pycache__.venv/
 *.pyc
 .ruff_cache/
 .pytest_cache/
+.browser_profile/

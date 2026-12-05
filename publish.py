@@ -9,7 +9,9 @@ from kits import list_kits, save_kit
 def _load_publishers():
     from publishers.bluesky_publisher import publish_thread_bluesky
     from publishers.x_publisher import publish_thread_x
-    return {"bluesky": publish_thread_bluesky, "x": publish_thread_x}
+    from publishers.x_browser import publish_thread_x_browser
+    return {"bluesky": publish_thread_bluesky, "x": publish_thread_x,
+            "x-browser": publish_thread_x_browser}
 
 
 def run(platforms, confirm=False, limit=1, gap=60):
