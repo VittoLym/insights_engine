@@ -5,7 +5,6 @@ import re
 import time
 from datetime import datetime
 from gemini_adp import (
-    extract_snippet_with_ai,
     generate_visual_prompts,
     generate_x_thread,
     refine_post,
@@ -275,7 +274,7 @@ def generate_pro_drafts(top_files: list) -> list:
     for file_data in top_files:
         path    = file_data["path"]
         content = file_data["content"]
-        score   = file_data["score"]
+        #score   = file_data["score"]
         # Detectamos qué categorías del CONCEPT_MAP aplican
         for category, config in CONCEPT_MAP.items():
             signals = config["signals"] + extra_signals(path, category)
@@ -289,7 +288,7 @@ def generate_pro_drafts(top_files: list) -> list:
             seen_topics.add(dedup_key)
 
             keywords = config["extract_keywords"] + extra_signals(path, category)
-            relevant_snippet = extract_best_snippet(content, keywords, path)
+            #relevant_snippet = extract_best_snippet(content, keywords, path)
     ordered = sorted(drafts, key=lambda x: x["score"], reverse=True)
     result, used_series, used_files = [], set(), set()
     for d in ordered:
