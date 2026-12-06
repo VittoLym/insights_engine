@@ -1,3 +1,6 @@
+import contextlib
+import io
+import subprocess
 from contextlib import contextmanager
 
 import pytest
@@ -17,42 +20,76 @@ class FakeKeyboard:
 
 
 class FakeLocator:
-    def __init__(self, count):
-        self._count = count
+    def __init__(self, page, selector, count, index=None):
+        self.page, self.selector, self._count, self.index = page, selector, count, index
 
     def count(self):
         return self._count
+
+    @property
+    def first(self):
+        return FakeLocator(self.page, self.selector, self._count, 0)
+
+    def nth(self, i):
+        return FakeLocator(self.page, self.selector, self._count, i)
+
+    def click(self):
+        label = self.selector if self.index in (None, 0) and "textbox" not in self.selector else f"{self.selector}#{self.index}"
+        self.page.actions.append(("click", label))
 
 
 class FakePage:
     """Registra lo que se le pide al navegador, sin abrir ninguno."""
 
-    def __init__(self, dialog=True, login_first=False, post_disappears=True):
+    def __init__(self, dialog=True, logged_in=True, post_disappears=True, goto_failures=0,
+                 url="about:blank", testids=True, role_boxes=0):
         self.actions = []
         self.keyboard = FakeKeyboard(self.actions)
-        self.dialog = dialog
-        self.login_first = login_first
-        self.post_disappears = post_disappears
-        self.url = ""
+        self.dialog, self.logged_in, self.post_disappears = dialog, logged_in, post_disappears
+        self.goto_failures, self.url = goto_failures, url
+        self.testids, self.role_boxes = testids, role_boxes
 
-    def goto(self, url):
+    def goto(self, url, wait_until="load"):
         self.actions.append(("goto", url))
-        if self.login_first:
-            self.login_first = False
-            self.url = "https://x.com/i/flow/login"
-        else:
-            self.url = url
+        if self.goto_failures:
+            self.goto_failures -= 1
+            raise RuntimeError(f'Page.goto: Navigation to "{url}" is interrupted by another navigation to "{url}"')
+        self.url = url
+
+    def wait_for_timeout(self, ms):
+        self.actions.append(("pause", ms))
 
     def locator(self, selector):
-        return FakeLocator(1 if self.dialog and selector.startswith('[role="dialog"]') else 0)
+        scoped = selector.startswith(x_browser.DIALOG)
+        if scoped and not self.dialog:
+            return FakeLocator(self, selector, 0)
+        core = selector[len(x_browser.DIALOG):] if scoped else selector
+        if "tweetTextarea_" in core:
+            return FakeLocator(self, selector, 1 if self.testids else 0)
+        if core == x_browser.ROLE_BOX:
+            return FakeLocator(self, selector, self.role_boxes)
+        return FakeLocator(self, selector, 0)
 
     def wait_for_selector(self, selector, timeout=0, state="visible"):
         self.actions.append(("wait", selector, state))
+        by_role = x_browser.ROLE_BOX in selector                 # solo si el selector incluye el plan B
+        has_box = self.testids or (by_role and self.role_boxes > 0)
+        if state == "visible" and (not self.logged_in or not has_box):
+            raise TimeoutError("no apareció la caja de texto")
         if state == "detached" and not self.post_disappears:
             raise TimeoutError("la caja no desapareció")
 
     def click(self, selector):
         self.actions.append(("click", selector))
+
+    def title(self):
+        return "Compose / X"
+
+    def eval_on_selector_all(self, selector, expression):
+        return ["tweetButton", "addButton"] if self.testids else ["SideNav_AccountSwitcher_Button"]
+
+    def screenshot(self, path=""):
+        self.actions.append(("screenshot", path))
 
     def kinds(self, kind):
         return [a for a in self.actions if a[0] == kind]
@@ -111,6 +148,27 @@ def test_the_plain_box_is_used_when_there_is_no_dialog():
     assert [a[1] for a in page.kinds("click") if "tweetTextarea" in a[1]] == ['[data-testid="tweetTextarea_0"]']
 
 
+def test_if_the_testid_disappears_the_textboxes_are_found_by_role():
+    page = FakePage(testids=False, dialog=False, role_boxes=3)
+    fill_thread(page, ["uno", "dos", "tres"])
+    assert [a[1] for a in page.kinds("type")] == ["uno", "dos", "tres"]
+    clicks = [a[1] for a in page.kinds("click") if "textbox" in a[1]]
+    assert [c.rsplit("#", 1)[1] for c in clicks] == ["0", "1", "2"]
+
+
+def test_a_logged_in_session_is_detected_through_the_role_box_when_the_testid_is_gone():
+    page = FakePage(testids=False, dialog=False, role_boxes=3)
+    ok = publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+    assert ok is True and len(page.kinds("type")) == 3
+
+
+def test_a_missing_box_raises_a_clear_error_after_waiting():
+    page = FakePage(testids=False, dialog=False, role_boxes=1)
+    with pytest.raises(RuntimeError, match="número 2"):
+        fill_thread(page, ["uno", "dos"])
+    assert len(page.kinds("pause")) == 10
+
+
 def test_post_is_not_clicked_unless_submit_is_on():
     page = FakePage()
     fill_thread(page, ["uno", "dos"])
@@ -118,6 +176,33 @@ def test_post_is_not_clicked_unless_submit_is_on():
     sent = FakePage()
     fill_thread(sent, ["uno", "dos"], submit=True)
     assert [a for a in sent.kinds("click") if a[1] == '[data-testid="tweetButton"]']
+
+
+# ── diagnóstico ──────────────────────────────────────────────────────
+
+def captured(fn, *args, **kwargs):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        result = fn(*args, **kwargs)
+    return result, buf.getvalue()
+
+
+def test_diagnose_reports_url_testids_and_saves_a_screenshot():
+    page = FakePage(url="https://x.com/home")
+    _, out = captured(x_browser.diagnose, page, "debug.png")
+    assert "https://x.com/home" in out and "data-testid" in out and "addButton" in out
+    assert page.kinds("screenshot") == [("screenshot", "debug.png")]
+
+
+def test_diagnose_never_raises_even_if_the_page_fails():
+    class Broken:
+        url = "x"
+
+        def title(self):
+            raise RuntimeError("página cerrada")
+
+    _, out = captured(x_browser.diagnose, Broken())
+    assert "no se pudo diagnosticar" in out
 
 
 # ── flujo completo ───────────────────────────────────────────────────
@@ -150,11 +235,53 @@ def test_an_empty_thread_is_rejected():
     assert publish_thread_x_browser("   ", launch=launcher(FakePage()), ask=answers("s")) is False
 
 
-def test_login_redirect_waits_for_you_and_tries_again():
-    page = FakePage(login_first=True)
-    ok = publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("", "s"))
-    assert ok is True
-    assert len(page.kinds("goto")) == 2
+def test_without_a_session_it_waits_for_you_to_log_in_and_then_continues():
+    page = FakePage(logged_in=False)
+    replies = iter(["", "s"])
+
+    def ask(prompt=""):
+        page.logged_in = True            # mientras el script espera, vos iniciás sesión
+        return next(replies)
+
+    assert publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=ask) is True
+    assert len(page.kinds("type")) == 3
+
+
+def test_it_gives_up_with_false_and_a_diagnosis_if_the_compose_box_never_appears():
+    page = FakePage(logged_in=False)
+    ok, out = captured(publish_thread_x_browser, THREAD, submit=False, launch=launcher(page), ask=answers(""))
+    assert ok is False and page.kinds("type") == []
+    assert "data-testid" in out and page.kinds("screenshot")
+
+
+def test_a_failure_while_writing_prints_a_diagnosis_and_still_raises():
+    page = FakePage(testids=False, dialog=False, role_boxes=1)
+    with pytest.raises(RuntimeError):
+        captured(publish_thread_x_browser, THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+    assert page.kinds("screenshot")
+
+
+def test_a_page_that_is_already_on_the_compose_screen_is_not_navigated_again():
+    page = FakePage(url="https://x.com/compose/post")
+    publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("n"))
+    assert page.kinds("goto") == []
+
+
+def test_an_interrupted_navigation_is_retried_instead_of_crashing():
+    page = FakePage(goto_failures=1)
+    ok = publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+    assert ok is True and len(page.kinds("goto")) == 2 and page.kinds("pause")
+
+
+def test_other_navigation_errors_are_not_swallowed():
+    page = FakePage()
+
+    def boom(url, wait_until="load"):
+        raise RuntimeError("net::ERR_INTERNET_DISCONNECTED")
+
+    page.goto = boom
+    with pytest.raises(RuntimeError):
+        publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
 
 
 def test_submit_mode_is_true_when_the_compose_box_disappears():
@@ -260,3 +387,56 @@ def test_the_real_browser_is_preferred_when_it_exists(monkeypatch):
 
 def test_the_brave_profile_is_also_in_the_ignorable_folder():
     assert x_browser.BRAVE_PROFILE_DIR.startswith(".browser_profile")
+
+
+# ── cierre ordenado (para no perder la sesión) ───────────────────────
+
+class FakeCdpSession:
+    def __init__(self, log, fails):
+        self.log, self.fails = log, fails
+
+    def send(self, command):
+        self.log.append(("send", command))
+        if self.fails:
+            raise RuntimeError("Target closed")
+
+
+class FakeBrowser:
+    def __init__(self, fails=False):
+        self.log = []
+        self.fails = fails
+
+    def new_browser_cdp_session(self):
+        return FakeCdpSession(self.log, self.fails)
+
+
+class FakeProc:
+    def __init__(self, exits=True):
+        self.exits, self.terminated, self.waited = exits, False, None
+
+    def wait(self, timeout=None):
+        self.waited = timeout
+        if not self.exits:
+            raise subprocess.TimeoutExpired("brave", timeout)
+
+    def terminate(self):
+        self.terminated = True
+
+
+def test_the_browser_is_asked_to_close_itself_and_is_not_killed_if_it_does():
+    browser, proc = FakeBrowser(), FakeProc(exits=True)
+    x_browser.shutdown_browser(browser, proc, wait=15)
+    assert browser.log == [("send", "Browser.close")]
+    assert proc.waited == 15 and proc.terminated is False
+
+
+def test_the_browser_is_killed_only_if_it_does_not_exit_in_time():
+    proc = FakeProc(exits=False)
+    x_browser.shutdown_browser(FakeBrowser(), proc, wait=1)
+    assert proc.terminated is True
+
+
+def test_a_closed_connection_while_closing_is_not_an_error():
+    browser, proc = FakeBrowser(fails=True), FakeProc(exits=True)
+    x_browser.shutdown_browser(browser, proc)
+    assert proc.terminated is False and proc.waited is not None

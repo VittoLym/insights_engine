@@ -4,7 +4,6 @@ import os
 import re
 import time
 from datetime import datetime
-from scanner.languages import fence_for
 from gemini_adp import (
     extract_snippet_with_ai,
     generate_visual_prompts,

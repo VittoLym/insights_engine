@@ -18,6 +18,8 @@ BRAVE_PROFILE_DIR = os.path.join(".browser_profile", "brave")  # tu Brave, con s
 DEBUG_PORT = 9222
 COMPOSE_URL = "https://x.com/compose/post"
 TEXTAREA = '[data-testid="tweetTextarea_{n}"]'
+ROLE_BOX = '[role="textbox"][contenteditable="true"]'       # plan B si X cambia el data-testid
+ANY_BOX = TEXTAREA.format(n=0) + ", " + ROLE_BOX
 ADD_BUTTON = '[data-testid="addButton"]'
 POST_BUTTON = '[data-testid="tweetButton"]'
 DIALOG = '[role="dialog"] '
@@ -29,11 +31,17 @@ def split_thread(text):
     return [p.strip() for p in re.split(r"\n(?=\d+/)", text.strip()) if p.strip()]
 
 
-def _box(page, n):
-    """Selector de la caja n. Si hay un diálogo abierto, la del diálogo (detrás puede haber otra)."""
-    plain = TEXTAREA.format(n=n)
-    scoped = DIALOG + plain
-    return scoped if page.locator(scoped).count() > 0 else plain
+def _find_box(page, n):
+    """La caja de texto número n (0 = primer tweet). Primero por data-testid, después por rol."""
+    for sel in (DIALOG + TEXTAREA.format(n=n), TEXTAREA.format(n=n)):
+        loc = page.locator(sel)
+        if loc.count() > 0:
+            return loc.first
+    for scope in (DIALOG, ""):
+        loc = page.locator(scope + ROLE_BOX)
+        if loc.count() > n:
+            return loc.nth(n)
+    return None
 
 
 def fill_thread(page, tweets, submit=False):
@@ -41,17 +49,58 @@ def fill_thread(page, tweets, submit=False):
     for n, tweet in enumerate(tweets):
         if n > 0:
             page.click(ADD_BUTTON)
-        page.wait_for_selector(TEXTAREA.format(n=n), timeout=15000)
-        box = _box(page, n)
-        page.click(box)
+        page.wait_for_selector(ANY_BOX, timeout=15000)
+        box = None
+        for _ in range(10):                      # la caja nueva tarda un instante en aparecer
+            box = _find_box(page, n)
+            if box is not None:
+                break
+            page.wait_for_timeout(300)
+        if box is None:
+            raise RuntimeError(f"No encontré la caja de texto número {n + 1} del hilo")
+        box.click()
         page.keyboard.type(tweet, delay=15)      # es un contenteditable: fill() no sirve
     if submit:
         page.click(POST_BUTTON)
-        page.wait_for_selector(TEXTAREA.format(n=0), state="detached", timeout=20000)
+        page.wait_for_selector(ANY_BOX, state="detached", timeout=20000)
 
 
-def _needs_login(page):
-    return "login" in page.url or "/i/flow" in page.url
+def diagnose(page, shot=os.path.join(".browser_profile", "debug_x.png")):
+    """Muestra qué hay en la página, para entender por qué no se encuentra la caja de texto."""
+    try:
+        print(f"        url:      {page.url}")
+        print(f"        título:   {page.title()}")
+        ids = page.eval_on_selector_all("[data-testid]", "els => [...new Set(els.map(e => e.dataset.testid))]")
+        print(f"        data-testid ({len(ids)}): {', '.join(sorted(ids)[:50])}")
+        for sel in ('[role="textbox"]', '[contenteditable="true"]', '[role="dialog"]'):
+            print(f"        {sel}: {page.locator(sel).count()}")
+        page.screenshot(path=shot)
+        print(f"        captura local: {shot}")
+    except Exception as e:
+        print(f"        (no se pudo diagnosticar: {e})")
+
+
+def _open_compose(page, retries=3):
+    """Va a la pantalla de redacción sin pisar una navegación que ya está en curso."""
+    for attempt in range(retries):
+        try:
+            if "/compose/post" not in page.url:
+                page.goto(COMPOSE_URL, wait_until="domcontentloaded")
+            return
+        except Exception as e:                      # Playwright lanza su propio tipo de error
+            if "interrupted by another navigation" in str(e) and attempt < retries - 1:
+                page.wait_for_timeout(1500)         # la otra navegación termina y volvemos a mirar la URL
+                continue
+            raise
+
+
+def _compose_ready(page, timeout=8000):
+    """True si la caja de texto de X apareció (o sea: hay sesión iniciada)."""
+    try:
+        page.wait_for_selector(ANY_BOX, timeout=timeout)
+        return True
+    except Exception:
+        return False
 
 
 @contextmanager
@@ -108,6 +157,19 @@ def wait_for_debug_port(port=DEBUG_PORT, timeout=25, fetch=None, sleep=time.slee
     return False
 
 
+def shutdown_browser(browser, proc, wait=15):
+    """Cierra el navegador como lo haría el usuario, para que guarde las cookies (la sesión) antes de salir.
+    Matarlo de golpe en Windows puede perder la sesión recién iniciada."""
+    try:
+        browser.new_browser_cdp_session().send("Browser.close")
+    except Exception:
+        pass                                  # si el navegador ya se estaba cerrando, la conexión se corta
+    try:
+        proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        proc.terminate()                      # último recurso
+
+
 @contextmanager
 def _launch_real_browser():
     """Abre tu Brave normal (sin banderas de automatización) y Playwright se conecta a él."""
@@ -127,9 +189,10 @@ def _launch_real_browser():
             try:
                 yield context.pages[0] if context.pages else context.new_page()
             finally:
-                browser.close()
+                shutdown_browser(browser, proc)      # también si algo falló: no perder tu sesión
     finally:
-        proc.terminate()
+        if proc.poll() is None:
+            proc.terminate()                         # solo si ni siquiera llegamos a conectar
 
 
 def _default_launch():
@@ -146,12 +209,20 @@ def publish_thread_x_browser(text, submit=None, launch=None, ask=input):
         print(f"    [❌] Hilo inválido para X (vacío o tweets de más de {MAX_LEN}: {too_long})")
         return False
     with (launch or _default_launch())() as page:
-        page.goto(COMPOSE_URL)
-        if _needs_login(page):
+        _open_compose(page)
+        if not _compose_ready(page):
             print("    [🔐] Iniciá sesión en la ventana del navegador (la sesión se guarda en .browser_profile).")
             ask("        Cuando termines, volvé acá y apretá Enter > ")
-            page.goto(COMPOSE_URL)
-        fill_thread(page, tweets, submit)
+            _open_compose(page)
+            if not _compose_ready(page, timeout=20000):
+                print("    [❌] No apareció la caja de texto de X. ¿Iniciaste sesión? ¿Cambió la interfaz?")
+                diagnose(page)
+                return False
+        try:
+            fill_thread(page, tweets, submit)
+        except Exception:
+            diagnose(page)
+            raise
         if submit:
             print("    [✓] Hilo enviado desde el navegador.")
             return True

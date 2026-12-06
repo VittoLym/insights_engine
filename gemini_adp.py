@@ -6,12 +6,12 @@ from dotenv import load_dotenv
 
 from llm import generate
 from scanner.audit import INTENT_RE
+from scanner.languages import fence_for
 
 load_dotenv()
 API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL")
 GROQ_MODEL = os.getenv("GROQ_MODEL")
-_FENCE_LANG = fence_for(file_path)
 
 LINKEDIN_SYSTEM = """You write LinkedIn posts for a backend developer with about 4 years of experience
     who builds real projects and shares what he learns while building them.
