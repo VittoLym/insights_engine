@@ -18,7 +18,7 @@ from render import (
 from scanner.audit import audit_post
 from scanner.repo_scanner import analyze_repo, audit_seniority
 from scanner.languages import extra_signals, fence_for
-from scanner.snippets import extract_best_snippet, has_signal
+from scanner.snippets import has_signal
 CONCEPT_MAP = {
     "CONCURRENCY": {
         "signals": ["transaction", "lock", "decrement", "atomic"],
@@ -287,7 +287,7 @@ def generate_pro_drafts(top_files: list) -> list:
                 continue
             seen_topics.add(dedup_key)
 
-            keywords = config["extract_keywords"] + extra_signals(path, category)
+            #keywords = config["extract_keywords"] + extra_signals(path, category)
             #relevant_snippet = extract_best_snippet(content, keywords, path)
     ordered = sorted(drafts, key=lambda x: x["score"], reverse=True)
     result, used_series, used_files = [], set(), set()
