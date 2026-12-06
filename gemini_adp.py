@@ -109,7 +109,6 @@ def post_ok(text, note):
     return True
 
 def refine_post(topic, snippet, file_path, project, author_note=None, language="English"):
-    ext = os.path.splitext(file_path)[1].lstrip(".").lower()
     fence = fence_for(file_path)
     user_prompt = f"""Language: {language}
         Project: {project}

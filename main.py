@@ -91,7 +91,7 @@ def save_media_kit(index, post_data, linked_post, x_thread, visuals):
     # Generamos la imagen del código (Authority Shot)
     clean_snippet = trim_snippet_for_rayso(post_data["snippet"], max_lines=45)
     language=fence_for(post_data["file"])
-    generate_code_image(clean_snippet, folder_name, title=os.path.basename(post_data["file"]), language)
+    generate_code_image(clean_snippet, folder_name, title=os.path.basename(post_data["file"]), language=language)
     
     # Generamos el diagrama (System Design Insight)
     if ENABLE_DIAGRAM:

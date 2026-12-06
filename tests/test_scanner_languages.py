@@ -1,5 +1,3 @@
-import os
-
 from scanner.languages import extract_function
 from scanner.repo_scanner import analyze_repo
 
