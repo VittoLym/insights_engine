@@ -205,52 +205,58 @@ def shutdown_browser(browser, proc, wait=15):
         browser.new_browser_cdp_session().send("Browser.close")
     except Exception:
         pass                                  # si el navegador ya se estaba cerrando, la conexión se corta
+    if proc is None:
+        return                                # lo abrió otra corrida: no hay proceso nuestro que esperar
     try:
         proc.wait(timeout=wait)
     except subprocess.TimeoutExpired:
         proc.terminate()                      # último recurso
 
 
+def _spawn_browser(cmd):
+    """Abre el navegador desacoplado de esta terminal, para que siga abierto cuando el script termine."""
+    if os.name == "nt":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        return subprocess.Popen(cmd, creationflags=flags)
+    return subprocess.Popen(cmd, start_new_session=True)
+
+
+def _close_when_done():
+    """Por defecto el navegador queda abierto al terminar. X_BROWSER_CLOSE=1 lo cierra solo."""
+    return os.getenv("X_BROWSER_CLOSE") == "1"
+
+
 @contextmanager
 def _launch_real_browser():
-    """Abre tu Brave normal (sin banderas de automatización) y Playwright se conecta a él."""
+    """Abre tu Brave normal (sin banderas de automatización) y Playwright se conecta a él.
+    Al terminar, el navegador queda abierto (salvo X_BROWSER_CLOSE=1): solo se corta la conexión."""
     exe = find_browser()
     if not exe:
         raise RuntimeError("No encontré Brave. Definí BROWSER_PATH en el .env con la ruta de brave.exe")
-    os.makedirs(BRAVE_PROFILE_DIR, exist_ok=True)
-    proc = subprocess.Popen(browser_command(exe, BRAVE_PROFILE_DIR))
-    
-    browser = None
-    try:
+
+    proc = None
+    if not wait_for_debug_port(timeout=1):         # si ya hay un Brave de esta herramienta abierto, se reutiliza
+        os.makedirs(BRAVE_PROFILE_DIR, exist_ok=True)
+        proc = _spawn_browser(browser_command(exe, BRAVE_PROFILE_DIR))
         if not wait_for_debug_port():
+            if proc.poll() is None:
+                proc.terminate()
             raise RuntimeError("El navegador no abrió el puerto de depuración. Cerrá las ventanas de "
                                "Brave de esta herramienta y volvé a intentar.")
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}")
-            context = browser.contexts[0] if browser.contexts else browser.new_context()
-            
-            # IMPORTANTE: Creamos una pestaña nueva exclusiva para este script.
-            # Así, al cerrarla, no afectamos otras pestañas de Brave.
-            page = context.new_page()
-            try:
-                yield page
-            finally:
-                # 1. Cerramos SOLO la pestaña que creamos
-                try:
-                    page.close()
-                except Exception:
-                    pass
-                
-                # 2. Cerramos el navegador de forma segura
-                try:
-                    if browser:
-                        shutdown_browser(browser, proc)
-                except Exception:
-                    pass
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
+
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}")
+        context = browser.contexts[0] if browser.contexts else browser.new_context()
+        # Reutiliza la pestaña de X si ya hay una; si no, abre una nueva (no toca las demás pestañas).
+        page = next((pg for pg in context.pages if "x.com" in pg.url), None) or context.new_page()
+        try:
+            yield page
+        finally:
+            if _close_when_done():
+                _close_tab(page)
+                shutdown_browser(browser, proc)
+            # si no: el navegador y la pestaña quedan como están; Playwright se desconecta al salir
 
 def _default_launch():
     return _launch_real_browser if find_browser() else _launch_context
