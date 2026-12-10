@@ -235,8 +235,7 @@ def _close_when_done():
 
 @contextmanager
 def _launch_real_browser():
-    """Abre tu Brave normal (sin banderas de automatización) y Playwright se conecta a él.
-    Al terminar, el navegador queda abierto (salvo X_BROWSER_CLOSE=1): solo se corta la conexión."""
+    state = state if state is not None else {}
     exe = find_browser()
     if not exe:
         raise RuntimeError("No encontré Brave. Definí BROWSER_PATH en el .env con la ruta de brave.exe")
@@ -260,10 +259,9 @@ def _launch_real_browser():
         try:
             yield page
         finally:
-            if _close_when_done():
+             if state.get("close") or _close_when_done():
                 _close_tab(page)
                 shutdown_browser(browser, proc)
-            # si no: el navegador y la pestaña quedan como están; Playwright se desconecta al salir
 
 def _default_launch():
     return _launch_real_browser if find_browser() else _launch_context
@@ -276,22 +274,21 @@ def _close_tab(page):
         print(f"        (no se pudo cerrar la pestaña: {e})")
 
 def publish_thread_x_browser(text, launch=None, ask=input):
-    """Escribe el hilo y, cuando lo confirmás, presiona el botón de publicar.
-    Devuelve True solo si el hilo quedó publicado."""
     tweets = split_thread(text)
     too_long = [i for i, t in enumerate(tweets, 1) if len(t) > MAX_LEN]
     if not tweets or too_long:
         print(f"    [❌] Hilo inválido para X (vacío o tweets de más de {MAX_LEN}: {too_long})")
         return False
 
+    published = False
     with (launch or _default_launch())() as page:
         _open_compose(page)
         if not _compose_ready(page):
-            print("    [🔐] Iniciá sesión en la ventana del navegador (la sesión se guarda en .browser_profile).")
+            print("    [🔐] Iniciá sesión en la ventana del navegador...")
             ask("        Cuando termines, volvé acá y apretá Enter > ")
             _open_compose(page)
             if not _compose_ready(page, timeout=20000):
-                print("    [❌] No apareció la caja de texto de X. ¿Iniciaste sesión? ¿Cambió la interfaz?")
+                print("    [❌] No apareció la caja de texto de X.")
                 diagnose(page)
                 return False
 
@@ -304,13 +301,17 @@ def publish_thread_x_browser(text, launch=None, ask=input):
         print("    [✍️] Hilo escrito en la ventana. Revisalo.")
         answer = ask("        ¿Publicar? s = publicar ahora · p = ya lo publiqué yo · otra tecla = no > ").strip().lower()
         if answer == "p":
-            return True
-        if answer != "s":
-            return False
-        try:
-            _press_post(page)
-        except Exception as e:
-            print(f"    [⚠️] No pude confirmar la publicación: {e}")
-            return ask("        Revisá X. ¿Se publicó? (s/n) > ").strip().lower() == "s"
-        print("    [✓] Hilo publicado desde el navegador.")
-        return True
+            published = True
+        elif answer == "s":
+            try:
+                _press_post(page)
+                print("    [✓] Hilo publicado desde el navegador.")
+                published = True
+            except Exception as e:
+                print(f"    [⚠️] No pude confirmar la publicación: {e}")
+                published = ask("        Revisá X. ¿Se publicó? (s/n) > ").strip().lower() == "s"
+
+        if published:
+            time.sleep(3)
+            state["close"] = True
+    return published
