@@ -131,6 +131,23 @@ def answers(*replies):
     return lambda prompt="": next(it)
 
 
+def asking(page, *replies):
+    """Como answers, pero deja constancia en la página de cuándo se preguntó."""
+    it = iter(replies)
+
+    def ask(prompt=""):
+        page.actions.append(("ask", prompt))
+        return next(it)
+    return ask
+
+
+POST_CLICK = '[role="dialog"] button:has-text("Post"):not([disabled])'
+
+
+def post_clicks(page):
+    return [a for a in page.actions if a[0] == "click" and a[1] == POST_CLICK]
+
+
 def captured(fn, *args, **kwargs):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -194,11 +211,11 @@ def test_post_is_not_clicked_unless_submit_is_on():
     assert [a for a in page.kinds("click") if "not([disabled])" in a[1]] == []
 
 
-def test_submit_clicks_the_enabled_post_button_of_the_dialog_and_waits_for_the_box_to_go_away():
+def test_submit_clicks_the_enabled_post_button_of_the_dialog_and_waits_for_the_dialog_to_close():
     page = FakePage()
     fill_thread(page, ["uno", "dos"], submit=True)
     assert [a[1] for a in page.kinds("click") if "not([disabled])" in a[1]] == [x_browser.POST_BUTTON]
-    assert page.kinds("wait")[-1][2] == "detached"
+    assert page.kinds("wait")[-1] == ("wait", '[role="dialog"] textarea', "detached")
 
 
 def test_if_post_stays_disabled_after_typing_the_text_is_pasted_as_a_fallback():
@@ -252,18 +269,6 @@ def test_diagnose_never_raises_even_if_the_page_fails():
 
 # ── flujo completo ───────────────────────────────────────────────────
 
-def test_assisted_mode_returns_true_only_if_you_say_you_posted():
-    assert publish_thread_x_browser(THREAD, submit=False, launch=launcher(FakePage()), ask=answers("s")) is True
-    assert publish_thread_x_browser(THREAD, submit=False, launch=launcher(FakePage()), ask=answers("n")) is False
-    assert publish_thread_x_browser(THREAD, submit=False, launch=launcher(FakePage()), ask=answers("S ")) is True
-
-
-def test_assisted_mode_never_clicks_post():
-    page = FakePage()
-    publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
-    assert not [a for a in page.kinds("click") if "not([disabled])" in a[1]]
-
-
 def test_a_tweet_over_280_chars_is_rejected_before_opening_the_browser():
     opened = []
 
@@ -288,13 +293,13 @@ def test_without_a_session_it_waits_for_you_to_log_in_and_then_continues():
         page.logged_in = True
         return next(replies)
 
-    assert publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=ask) is True
+    assert publish_thread_x_browser(THREAD, launch=launcher(page), ask=ask) is True
     assert len(page.kinds("type")) == 3
 
 
 def test_it_gives_up_with_a_diagnosis_if_the_compose_box_never_appears():
     page = FakePage(logged_in=False)
-    ok, out = captured(publish_thread_x_browser, THREAD, submit=False, launch=launcher(page), ask=answers(""))
+    ok, out = captured(publish_thread_x_browser, THREAD, launch=launcher(page), ask=answers(""))
     assert ok is False and page.kinds("type") == []
     assert "data-testid" in out and page.kinds("screenshot")
 
@@ -303,19 +308,19 @@ def test_a_failure_while_writing_prints_a_diagnosis_and_still_raises():
     page = FakePage()
     page.box_count = 0
     with pytest.raises(RuntimeError):
-        captured(publish_thread_x_browser, THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+        captured(publish_thread_x_browser, THREAD, launch=launcher(page), ask=answers("s"))
     assert page.kinds("screenshot")
 
 
 def test_a_page_already_on_the_compose_screen_is_not_navigated_again():
     page = FakePage(url="https://x.com/compose/post")
-    publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("n"))
+    publish_thread_x_browser(THREAD, launch=launcher(page), ask=answers("n"))
     assert page.kinds("goto") == []
 
 
 def test_an_interrupted_navigation_is_retried_instead_of_crashing():
     page = FakePage(goto_failures=1)
-    ok = publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+    ok = publish_thread_x_browser(THREAD, launch=launcher(page), ask=answers("s"))
     assert ok is True and len(page.kinds("goto")) == 2
 
 
@@ -327,29 +332,74 @@ def test_other_navigation_errors_are_not_swallowed():
 
     page.goto = boom
     with pytest.raises(RuntimeError):
-        publish_thread_x_browser(THREAD, submit=False, launch=launcher(page), ask=answers("s"))
+        publish_thread_x_browser(THREAD, launch=launcher(page), ask=answers("s"))
 
 
-def test_submit_mode_is_true_when_the_compose_box_disappears():
+# ── confirmar y publicar ─────────────────────────────────────────────
+
+def test_s_presses_post_after_the_thread_is_written_and_returns_true():
     page = FakePage()
-    assert publish_thread_x_browser(THREAD, submit=True, launch=launcher(page), ask=answers()) is True
+    assert publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, "s")) is True
+    assert len(post_clicks(page)) == 1
+    assert [a[1] for a in page.kinds("type")] == ["1/3 primero", "2/3 segundo", "3/3 ¿tercero?"]
 
 
-def test_submit_mode_fails_loudly_if_the_post_did_not_go_through():
+def test_post_is_pressed_only_after_the_confirmation_never_before():
+    page = FakePage()
+    publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, "s"))
+    order = [a[0] if a[0] == "ask" else "post" for a in page.actions
+             if a[0] == "ask" or (a[0] == "click" and a[1] == POST_CLICK)]
+    assert order == ["ask", "post"]
+
+
+def test_the_composer_is_checked_inside_the_dialog_so_the_home_composer_behind_it_does_not_matter():
+    page = FakePage()
+    publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, "s"))
+    assert page.kinds("wait")[-1] == ("wait", '[role="dialog"] textarea', "detached")
+
+
+def test_any_other_answer_does_not_publish():
+    for reply in ["n", "", "no", "x"]:
+        page = FakePage()
+        assert publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, reply)) is False
+        assert post_clicks(page) == []
+
+
+def test_p_means_you_already_posted_it_yourself_and_never_presses_post():
+    page = FakePage()
+    assert publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, "p")) is True
+    assert post_clicks(page) == []
+
+
+def test_the_answer_is_not_case_sensitive():
+    page = FakePage()
+    assert publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, " S ")) is True
+
+
+def test_a_post_that_cannot_be_confirmed_asks_you_and_trusts_your_answer():
     page = FakePage(post_disappears=False)
-    with pytest.raises(TimeoutError):
-        captured(publish_thread_x_browser, THREAD, submit=True, launch=launcher(page), ask=answers())
+    ok, out = captured(publish_thread_x_browser, THREAD, launch=launcher(page), ask=answers("s", "s"))
+    assert ok is True and "No pude confirmar" in out
+    page = FakePage(post_disappears=False)
+    ok, _ = captured(publish_thread_x_browser, THREAD, launch=launcher(page), ask=answers("s", "n"))
+    assert ok is False
 
 
-def test_submit_defaults_to_off_and_is_only_enabled_by_the_env_var(monkeypatch):
-    monkeypatch.delenv("X_BROWSER_SUBMIT", raising=False)
-    page = FakePage()
-    publish_thread_x_browser(THREAD, launch=launcher(page), ask=answers("n"))
-    assert not [a for a in page.kinds("click") if "not([disabled])" in a[1]]
+def test_there_is_no_unattended_mode_any_more(monkeypatch):
     monkeypatch.setenv("X_BROWSER_SUBMIT", "1")
     page = FakePage()
-    publish_thread_x_browser(THREAD, launch=launcher(page), ask=answers())
-    assert [a for a in page.kinds("click") if "not([disabled])" in a[1]]
+    publish_thread_x_browser(THREAD, launch=launcher(page), ask=asking(page, "n"))
+    assert post_clicks(page) == []
+
+
+def test_a_single_tweet_is_also_published_with_the_same_flow():
+    page = FakePage()
+    assert publish_thread_x_browser("un solo tweet", launch=launcher(page), ask=asking(page, "s")) is True
+    assert len(post_clicks(page)) == 1 and not [a for a in page.kinds("click") if a[1].startswith("add#")]
+
+
+def test_the_post_selector_matches_both_post_and_post_all():
+    assert 'has-text("Post")' in x_browser.POST_BUTTON and ":not([disabled])" in x_browser.POST_BUTTON
 
 
 # ── buscar el navegador ──────────────────────────────────────────────

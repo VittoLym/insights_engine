@@ -322,6 +322,7 @@ if __name__ == "__main__":
     print("[+] Step 3: Generating Targeted Insights...")
     drafts = generate_pro_drafts(data["top_files"])
     if drafts:
+
         top_drafts = drafts[:4]
         print(f"[+] Step 4: Building {len(top_drafts)} Automated Media Kits...")
         failures = 0
@@ -379,5 +380,5 @@ if __name__ == "__main__":
             #)
             time.sleep(5) # Cooldown
         print("\n[#] PIPELINE COMPLETE. Content factory is ready.")
-        
+    else:  
     

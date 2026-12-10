@@ -2,8 +2,9 @@
 
 - Usa tu Brave (o el navegador de BROWSER_PATH). No guarda usuario ni contraseña: la sesión queda
   en el perfil del navegador (.browser_profile/), como en cualquier Chrome. Esa carpeta es tuya: NO la subas a git.
-- Por defecto deja el hilo escrito y vos apretás "Post". Después te pregunta si lo publicaste.
-- Publicar automáticamente (X_BROWSER_SUBMIT=1) va contra las reglas de X y arriesga tu cuenta.
+- Escribe el hilo en la ventana y se detiene. Vos lo revisás y, cuando contestás "s" en la terminal,
+  el script presiona el botón de publicar ("Post", o "Post all" si es un hilo). Nunca publica sin tu confirmación.
+- Usar la web de X de forma automatizada puede ir contra sus reglas: por eso cada publicación necesita tu "s".
 """
 import os
 import re
@@ -64,6 +65,13 @@ def _fill_box(page, box, tweet):
         }""", tweet)
         page.wait_for_timeout(500)
 
+def _press_post(page):
+    """Presiona el botón de publicar del diálogo ("Post", o "Post all" cuando es un hilo) y espera
+    a que el diálogo se cierre. Se espera la caja DEL DIÁLOGO: la de la página de inicio sigue ahí."""
+    page.click(POST_BUTTON)
+    page.wait_for_selector(DIALOG + "textarea", state="detached", timeout=20000)
+
+
 def fill_thread(page, tweets, submit=False):
     for n, tweet in enumerate(tweets):
         page.wait_for_selector(ANY_BOX, timeout=15000)
@@ -104,8 +112,7 @@ def fill_thread(page, tweets, submit=False):
                 raise e
 
     if submit:
-        page.click('[role="dialog"] button:has-text("Post"):not([disabled])')
-        page.wait_for_selector(ANY_BOX, state="detached", timeout=20000)
+        _press_post(page)
 
 def diagnose(page, shot=os.path.join(".browser_profile", "debug_x.png")):
     """Muestra qué hay en la página, para entender por qué no se encuentra la caja de texto."""
@@ -268,16 +275,15 @@ def _close_tab(page):
     except Exception as e:
         print(f"        (no se pudo cerrar la pestaña: {e})")
 
-def publish_thread_x_browser(text, submit=None, launch=None, ask=input):
-    """Devuelve True solo si el hilo quedó publicado."""
-    if submit is None:
-        submit = os.getenv("X_BROWSER_SUBMIT") == "1"
+def publish_thread_x_browser(text, launch=None, ask=input):
+    """Escribe el hilo y, cuando lo confirmás, presiona el botón de publicar.
+    Devuelve True solo si el hilo quedó publicado."""
     tweets = split_thread(text)
     too_long = [i for i, t in enumerate(tweets, 1) if len(t) > MAX_LEN]
     if not tweets or too_long:
         print(f"    [❌] Hilo inválido para X (vacío o tweets de más de {MAX_LEN}: {too_long})")
         return False
-        
+
     with (launch or _default_launch())() as page:
         _open_compose(page)
         if not _compose_ready(page):
@@ -288,16 +294,23 @@ def publish_thread_x_browser(text, submit=None, launch=None, ask=input):
                 print("    [❌] No apareció la caja de texto de X. ¿Iniciaste sesión? ¿Cambió la interfaz?")
                 diagnose(page)
                 return False
-                
+
         try:
-            fill_thread(page, tweets, submit)
+            fill_thread(page, tweets)
         except Exception:
             diagnose(page)
             raise
 
-        if submit:
-            print("    [✓] Hilo enviado desde el navegador.")
+        print("    [✍️] Hilo escrito en la ventana. Revisalo.")
+        answer = ask("        ¿Publicar? s = publicar ahora · p = ya lo publiqué yo · otra tecla = no > ").strip().lower()
+        if answer == "p":
             return True
-            
-        print("    [✍️] Hilo escrito en la ventana. Revisalo y apretá 'Post' vos.")
-        return ask("        ¿Lo publicaste? (s/n) > ").strip().lower() == "s"
+        if answer != "s":
+            return False
+        try:
+            _press_post(page)
+        except Exception as e:
+            print(f"    [⚠️] No pude confirmar la publicación: {e}")
+            return ask("        Revisá X. ¿Se publicó? (s/n) > ").strip().lower() == "s"
+        print("    [✓] Hilo publicado desde el navegador.")
+        return True

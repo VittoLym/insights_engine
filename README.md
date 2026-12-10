@@ -100,7 +100,7 @@ Useful options: `main.py --top-n 12 --kits 4`, `publish.py --platforms bluesky,x
 | `x` | API | The X API is pay-per-use, so posting costs credits. |
 | `x-browser` | Assisted browser | Experimental. No API cost. See below. |
 
-**`x-browser`.** The first run opens a Chromium window: log in to X yourself, once. The session is kept in `.browser_profile/`, which is git-ignored and should be treated like a password. The tool types the thread into the composer and stops; you review it and press **Post**, then confirm in the terminal. It never stores your credentials and it does not click Post for you, because automated posting through the web interface is against X's rules. X changes its interface from time to time, so this mode can break.
+**`x-browser`.** The first run opens a Brave window (or the browser in `BROWSER_PATH`): log in to X yourself, once. The session is kept in `.browser_profile/`, which is git-ignored and should be treated like a password. The tool types the thread into the composer and stops so you can review it. When you answer `s` in the terminal it presses **Post** (or **Post all** for a thread) for you; answer `p` if you posted it yourself, anything else to skip. Nothing is published without that answer. It never stores your credentials. Driving X's web interface with a script may go against its rules, which is why every post needs your explicit confirmation. The browser stays open afterwards and is reused on the next run; set `X_BROWSER_CLOSE=1` to close it automatically. X changes its interface from time to time, so this mode can break.
 
 ## Configuration
 
