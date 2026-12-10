@@ -109,6 +109,9 @@ def post_ok(text, note):
     return True
 
 def refine_post(topic, snippet, file_path, project, author_note=None, language="English"):
+    if not snippet:
+        print(f"    [⚠️] refine_post: snippet vacío para {file_path}, se omite.")
+        return None  # el caller ya maneja el None (incrementa failures)
     fence = fence_for(file_path)
     user_prompt = f"""Language: {language}
         Project: {project}
