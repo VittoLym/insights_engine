@@ -18,7 +18,7 @@ from render import (
 from scanner.audit import audit_post
 from scanner.repo_scanner import analyze_repo, audit_seniority
 from scanner.languages import extra_signals, fence_for
-from scanner.snippets import has_signal
+from scanner.snippets import has_signal, extract_best_snippet
 CONCEPT_MAP = {
     "CONCURRENCY": {
         "signals": ["transaction", "lock", "decrement", "atomic"],
@@ -269,16 +269,17 @@ def is_valid_output(text):
 
 def generate_pro_drafts(top_files: list) -> list:
     drafts = []
-    seen_topics = set()  # Para evitar duplicados de mismo tema
+    seen_topics = set()
 
     for file_data in top_files:
-        path    = file_data["path"]
+        path = file_data["path"]
         content = file_data["content"]
-        #score   = file_data["score"]
-        # Detectamos qué categorías del CONCEPT_MAP aplican
+        score = file_data.get("score", 0)
+
         for category, config in CONCEPT_MAP.items():
             signals = config["signals"] + extra_signals(path, category)
             found_signals = [s for s in signals if has_signal(content, s)]
+
             if not found_signals:
                 continue
 
@@ -287,16 +288,28 @@ def generate_pro_drafts(top_files: list) -> list:
                 continue
             seen_topics.add(dedup_key)
 
-            #keywords = config["extract_keywords"] + extra_signals(path, category)
-            #relevant_snippet = extract_best_snippet(content, keywords, path)
+            keywords = config["extract_keywords"] + extra_signals(path, category)
+            relevant_snippet = extract_best_snippet(content, keywords, path)
+
+            # 👇 ESTO FALTABA
+            drafts.append({
+                "topic": config.get("topic", category),
+                "file": path,
+                "snippet": relevant_snippet,
+                "signals": found_signals,
+                "score": score,
+            })
+
     ordered = sorted(drafts, key=lambda x: x["score"], reverse=True)
     result, used_series, used_files = [], set(), set()
+
     for d in ordered:
         if d["topic"] in used_series or d["file"] in used_files:
             continue
         used_series.add(d["topic"])
         used_files.add(d["file"])
         result.append(d)
+
     return result
 
 def parse_args():
@@ -381,4 +394,4 @@ if __name__ == "__main__":
             time.sleep(5) # Cooldown
         print("\n[#] PIPELINE COMPLETE. Content factory is ready.")
     else:  
-    
+        print('[-] Non Step 4')
