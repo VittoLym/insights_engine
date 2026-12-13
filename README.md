@@ -4,7 +4,7 @@
 
 Scans a GitHub repository, finds the code that shows real engineering decisions (transactions, retries, auth guards, messaging, caching) and turns it into **drafts** for LinkedIn and X: a post, a thread and a code screenshot. It works with repositories in several languages. Nothing is published until I review and approve it.
 
-> **Status:** personal project, work in progress. Generation, review and Bluesky publishing are in use. X can be used through its API or through an assisted browser mode (experimental). The dev.to and LinkedIn modules exist but are not wired into `publish.py` yet.
+> **Status:** personal project, work in progress. Generation, review and Bluesky publishing are in use. X can be used through its API or through a browser mode that presses Post only after you confirm (experimental). LinkedIn is wired in (text posts with the kit's image). The dev.to module exists but is not wired into `publish.py` yet.
 
 ## How it works
 
@@ -53,6 +53,7 @@ main.py             generate kits from a repository
 review.py           terminal review: approve / discard / edit
 publish.py          publish approved kits (dry run unless --confirm)
 kits.py             kit state on disk (kit.json)
+status.py           show every kit's state and where it was published
 audit.py            flags unsupported claims in a draft
 gemini_adp.py       prompts and post / thread generation
 scanner/            repository scan, scoring, languages, snippet selection
@@ -76,6 +77,8 @@ playwright install chromium
 cp .env.example .env            # then fill in your keys
 ```
 
+The `x-browser` platform uses your Brave if it is installed (Chromium is the fallback).
+
 ## Usage
 
 ```bash
@@ -88,9 +91,14 @@ python review.py
 # 3. Publish the approved ones
 python publish.py --platforms bluesky            # dry run, sends nothing
 python publish.py --platforms bluesky --confirm  # publishes for real
+
+# At any point: see what state each kit is in and where it was published
+python status.py
 ```
 
-Useful options: `main.py --top-n 12 --kits 4`, `publish.py --platforms bluesky,x-browser --limit 1 --gap 60`.
+A kit goes `pending` (generated) -> `approved` (reviewed) -> `published`, and publication is tracked per platform, so a kit already posted to Bluesky can still go to X.
+
+Useful options: `main.py --top-n 12 --kits 4`, `publish.py --platforms bluesky,x-browser,linkedin --limit 1 --gap 60`.
 
 ### Platforms
 
@@ -98,7 +106,8 @@ Useful options: `main.py --top-n 12 --kits 4`, `publish.py --platforms bluesky,x
 |---|---|---|
 | `bluesky` | API | Use an App Password. |
 | `x` | API | The X API is pay-per-use, so posting costs credits. |
-| `x-browser` | Assisted browser | Experimental. No API cost. See below. |
+| `x-browser` | Browser, with your confirmation | Experimental. No API cost. See below. |
+| `linkedin` | API | Text post with the kit's first PNG as the image. The access token expires and must be renewed. |
 
 **`x-browser`.** The first run opens a Brave window (or the browser in `BROWSER_PATH`): log in to X yourself, once. The session is kept in `.browser_profile/`, which is git-ignored and should be treated like a password. The tool types the thread into the composer and stops so you can review it. When you answer `s` in the terminal it presses **Post** (or **Post all** for a thread) for you; answer `p` if you posted it yourself, anything else to skip. Nothing is published without that answer. It never stores your credentials. Driving X's web interface with a script may go against its rules, which is why every post needs your explicit confirmation. The browser stays open afterwards and is reused on the next run; set `X_BROWSER_CLOSE=1` to close it automatically. X changes its interface from time to time, so this mode can break.
 
@@ -112,8 +121,10 @@ Copy `.env.example` to `.env`.
 | `LLM_CHAIN` | Ordered list of models, e.g. `gemini:gemini-3.8-flash,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-120b` |
 | `BS_HANDLE`, `BS_PASSWORD` | Bluesky (use an App Password, not your real password) |
 | `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET` | X through the API (`x`) |
+| `BROWSER_PATH` | Optional. Full path to the browser used by `x-browser` (Brave is found on its usual paths) |
+| `X_BROWSER_CLOSE` | Optional. Set to `1` to close the browser when `x-browser` finishes (default: leave it open) |
 | `DEVTO_API_KEY` | dev.to (not wired into `publish.py` yet) |
-| `ACCESS_TOKEN`, `URN_PERSON` | LinkedIn (not wired into `publish.py` yet) |
+| `ACCESS_TOKEN`, `URN_PERSON` | LinkedIn (`linkedin`). The token expires: when the tool says so, generate a new one |
 
 Model names change over time. Check what your key can use in the provider's console and update `LLM_CHAIN`.
 
@@ -143,10 +154,12 @@ Code snippets are sent to the LLM providers you configure and to Ray.so to rende
 - [x] Review step before publishing
 - [x] Unit tests and CI
 - [x] Multi-language scanning and snippet extraction
+- [x] Publish to X without the paid API (browser mode, confirmed post by post)
 - [ ] Per-project notes stored in a file
 - [ ] A mode for other people's public repositories (third person, credit to the author)
 - [ ] Remove secrets from code before sending it to the LLM
-- [ ] Wire LinkedIn and dev.to into `publish.py`
+- [x] Wire LinkedIn into `publish.py`
+- [ ] Wire dev.to into `publish.py`
 - [ ] Architecture diagrams generated from the real code
 - [ ] Scheduled publishing
 
