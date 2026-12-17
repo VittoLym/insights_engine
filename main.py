@@ -343,10 +343,10 @@ if __name__ == "__main__":
         for i, post_data in enumerate(top_drafts):
             print(f"    [>] Processing Kit {i+1}...")
 
-           project = project_name(args.repo)
+            project = project_name(args.repo)
             notes = load_notes(project)
             if args.note:
-                print(f"    [📝] Usando --note para todos los kits.")
+                print("    [📝] Usando --note para todos los kits.")
             elif notes:
                 print(f"    [📝] Notas de {project}: general + {len(notes.files)} archivo(s).")
             else:
@@ -372,8 +372,8 @@ if __name__ == "__main__":
             if not x_thread:
                 print("    [⚠️] Hilo de X no generado; el kit se guarda solo con el post de LinkedIn.")
                 x_thread = "(hilo no generado)"
-           warnings = audit_post(linked_post + "\n" + (x_thread or ""), post_data["snippet"], note, post_data["file"]),
-            post_data["snippet"], args.note, post_data["file"])
+            warnings = audit_post(linked_post + "\n" + (x_thread or ""), post_data["snippet"], note, post_data["file"])
+            post_dataA(["snippet"], args.note, post_data["file"])
             if warnings:
                 print("    [🔎] Revisar antes de publicar:")
                 for w in warnings:
@@ -401,5 +401,3 @@ if __name__ == "__main__":
             #)
             time.sleep(5) # Cooldown
         print("\n[#] PIPELINE COMPLETE. Content factory is ready.")
-    else:  
-        print('[-] Non Step 4')

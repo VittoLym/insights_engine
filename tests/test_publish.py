@@ -75,7 +75,7 @@ def test_a_published_kit_can_still_go_to_another_platform(tmp_path, monkeypatch)
 
 
 def test_every_platform_can_be_requested_at_once(tmp_path, monkeypatch):
-    fake = setup(tmp_path, monkeypatch)
+    setup(tmp_path, monkeypatch)
     make_kit(tmp_path, "Kit_1_a", "approved")
     publish.run(["bluesky", "x-browser", "linkedin"], confirm=True, gap=0)
     assert sorted(list_kits()[0]["published"]) == ["bluesky", "linkedin", "x-browser"]
