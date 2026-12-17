@@ -15,6 +15,7 @@ from render import (
     generate_code_image,
     trim_snippet_for_rayso,
 )
+from notes import load_notes, project_name, resolve_note
 from scanner.audit import audit_post
 from scanner.repo_scanner import analyze_repo, audit_seniority
 from scanner.languages import extra_signals, fence_for
@@ -342,13 +343,20 @@ if __name__ == "__main__":
         for i, post_data in enumerate(top_drafts):
             print(f"    [>] Processing Kit {i+1}...")
 
-            project = args.repo.rstrip("/").split("/")[-1]
+           project = project_name(args.repo)
+            notes = load_notes(project)
+            if args.note:
+                print(f"    [📝] Usando --note para todos los kits.")
+            elif notes:
+                print(f"    [📝] Notas de {project}: general + {len(notes.files)} archivo(s).")
+            else:
+                print(f"    [ℹ️] Sin notas para {project}. Podés crear notes/{project}.md con: python notes.py --repo {args.repo}")
             linked_post = refine_post(
                 topic=post_data["topic"],
                 snippet=post_data["snippet"],
                 file_path=post_data["file"],
                 project=project,
-                author_note=args.note,
+                author_note=note,
             )
             if not linked_post:
                 failures += 1
@@ -364,7 +372,7 @@ if __name__ == "__main__":
             if not x_thread:
                 print("    [⚠️] Hilo de X no generado; el kit se guarda solo con el post de LinkedIn.")
                 x_thread = "(hilo no generado)"
-            warnings = audit_post(linked_post + "\n" + (x_thread or ""),
+           warnings = audit_post(linked_post + "\n" + (x_thread or ""), post_data["snippet"], note, post_data["file"]),
             post_data["snippet"], args.note, post_data["file"])
             if warnings:
                 print("    [🔎] Revisar antes de publicar:")
