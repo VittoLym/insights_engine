@@ -342,9 +342,9 @@ if __name__ == "__main__":
         failures = 0
         for i, post_data in enumerate(top_drafts):
             print(f"    [>] Processing Kit {i+1}...")
-
             project = project_name(args.repo)
             notes = load_notes(project)
+            note = resolve_note(args.note, notes, post_data["file"])
             if args.note:
                 print("    [📝] Usando --note para todos los kits.")
             elif notes:
@@ -373,7 +373,7 @@ if __name__ == "__main__":
                 print("    [⚠️] Hilo de X no generado; el kit se guarda solo con el post de LinkedIn.")
                 x_thread = "(hilo no generado)"
             warnings = audit_post(linked_post + "\n" + (x_thread or ""), post_data["snippet"], note, post_data["file"])
-            post_dataA(["snippet"], args.note, post_data["file"])
+            post_data(["snippet"], args.note, post_data["file"])
             if warnings:
                 print("    [🔎] Revisar antes de publicar:")
                 for w in warnings:

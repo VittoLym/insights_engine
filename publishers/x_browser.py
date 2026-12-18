@@ -235,7 +235,9 @@ def _close_when_done():
 
 @contextmanager
 def _launch_real_browser():
-    state = state if state is not None else {}
+    global state
+    if state is None:
+        state = {}
     exe = find_browser()
     if not exe:
         raise RuntimeError("No encontré Brave. Definí BROWSER_PATH en el .env con la ruta de brave.exe")
